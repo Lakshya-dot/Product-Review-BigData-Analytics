@@ -52,6 +52,7 @@
         "    brand,\n",
         "    category,\n",
         "    CONCAT(product_title, ' | ', parent_asin, ' | ', brand) AS product_search,\n",
+        "    CASE WHEN live_reviews >= 50 THEN CONCAT(LEFT(product_title, 48), ' [', parent_asin, ']') ELSE NULL END AS product_picker,\n",
         "    price,\n",
         "    live_reviews,\n",
         "    live_positive,\n",
@@ -93,6 +94,7 @@
         "  brand,\n",
         "  category,\n",
         "  product_search,\n",
+        "  product_picker,\n",
         "  price,\n",
         "  live_reviews,\n",
         "  live_positive,\n",
@@ -193,6 +195,7 @@
         "  c.product_title,\n",
         "  c.brand,\n",
         "  CONCAT(c.product_title, ' | ', c.parent_asin, ' | ', c.brand) AS product_search,\n",
+        "  CASE WHEN COALESCE(p.reviews, c.reviews) >= 50 THEN CONCAT(LEFT(c.product_title, 48), ' [', c.parent_asin, ']') ELSE NULL END AS product_picker,\n",
         "  COALESCE(p.recommendation, 'INSUFFICIENT DATA') AS live_recommendation,\n",
         "  COALESCE(p.confidence, 'Low') AS confidence,\n",
         "  COALESCE(p.reviews, c.reviews) AS live_reviews,\n",
@@ -232,6 +235,7 @@
         "  p.parent_asin,\n",
         "  p.category,\n",
         "  CONCAT(COALESCE(p.product_title, ''), ' | ', p.parent_asin, ' | ', COALESCE(p.brand, '')) AS product_search,\n",
+        "  CASE WHEN p.reviews >= 50 THEN CONCAT(LEFT(COALESCE(p.product_title, 'Untitled'), 48), ' [', p.parent_asin, ']') ELSE NULL END AS product_picker,\n",
         "  p.recommendation AS live_recommendation,\n",
         "  p.confidence,\n",
         "  p.reviews AS live_reviews,\n",
@@ -251,27 +255,36 @@
     },
     {
       "name": "ds_product_stars",
-      "displayName": "1-5 Star Rating Distribution",
+      "displayName": "1-5 Star Rating Distribution (Fast Summary)",
       "queryLines": [
-        "WITH raw_stars AS (\n",
-        "  SELECT r.parent_asin, r.category, r.product_title, r.brand, CAST(r.rating AS INT) AS stars\n",
-        "  FROM reviews_scored r\n",
-        "  UNION ALL\n",
-        "  SELECT s.parent_asin, s.category, s.product_title, s.brand, CAST(s.rating AS INT) AS stars\n",
-        "  FROM stream_scored s\n",
-        "  LEFT ANTI JOIN reviews_scored r ON s.review_id = r.review_id\n",
-        ")\n",
         "SELECT\n",
-        "  rs.parent_asin,\n",
-        "  rs.category,\n",
-        "  CONCAT(COALESCE(rs.product_title, ''), ' | ', rs.parent_asin, ' | ', COALESCE(rs.brand, '')) AS product_search,\n",
+        "  s.parent_asin,\n",
+        "  s.category,\n",
+        "  CONCAT(COALESCE(p.product_title, 'Untitled'), ' | ', s.parent_asin, ' | ', COALESCE(p.brand, 'Unknown')) AS product_search,\n",
+        "  CASE WHEN COALESCE(p.reviews, 0) >= 50 THEN CONCAT(LEFT(COALESCE(p.product_title, 'Untitled'), 48), ' [', s.parent_asin, ']') ELSE NULL END AS product_picker,\n",
         "  COALESCE(p.recommendation, 'INSUFFICIENT DATA') AS live_recommendation,\n",
         "  COALESCE(p.confidence, 'Low') AS confidence,\n",
         "  COALESCE(p.reviews, 1) AS live_reviews,\n",
-        "  CASE WHEN rs.stars = 1 THEN '1 Star' ELSE CONCAT(CAST(rs.stars AS STRING), ' Stars') END AS star_label\n",
-        "FROM raw_stars rs\n",
+        "  s.star_label,\n",
+        "  s.review_count\n",
+        "FROM dashboard_product_stars s\n",
         "LEFT JOIN product_recommendations p\n",
-        "  ON rs.parent_asin = p.parent_asin AND rs.category = p.category"
+        "  ON s.parent_asin = p.parent_asin AND s.category = p.category\n",
+        "UNION ALL\n",
+        "SELECT\n",
+        "  st.parent_asin,\n",
+        "  st.category,\n",
+        "  CONCAT(COALESCE(st.product_title, 'Untitled'), ' | ', st.parent_asin, ' | ', COALESCE(st.brand, 'Unknown')) AS product_search,\n",
+        "  CASE WHEN COALESCE(p.reviews, 0) >= 50 THEN CONCAT(LEFT(COALESCE(st.product_title, 'Untitled'), 48), ' [', st.parent_asin, ']') ELSE NULL END AS product_picker,\n",
+        "  COALESCE(p.recommendation, 'INSUFFICIENT DATA') AS live_recommendation,\n",
+        "  COALESCE(p.confidence, 'Low') AS confidence,\n",
+        "  COALESCE(p.reviews, 1) AS live_reviews,\n",
+        "  CASE WHEN CAST(st.rating AS INT) = 1 THEN '1 Star' ELSE CONCAT(CAST(CAST(st.rating AS INT) AS STRING), ' Stars') END AS star_label,\n",
+        "  CAST(1 AS BIGINT) AS review_count\n",
+        "FROM stream_scored st\n",
+        "LEFT ANTI JOIN reviews_scored r ON st.review_id = r.review_id\n",
+        "LEFT JOIN product_recommendations p\n",
+        "  ON st.parent_asin = p.parent_asin AND st.category = p.category"
       ]
     },
     {
@@ -284,6 +297,7 @@
         "  COALESCE(p.product_title, 'Untitled') AS product_title,\n",
         "  COALESCE(p.brand, 'Unknown') AS brand,\n",
         "  CONCAT(COALESCE(p.product_title, ''), ' | ', a.parent_asin, ' | ', COALESCE(p.brand, '')) AS product_search,\n",
+        "  CASE WHEN COALESCE(p.reviews, 0) >= 50 THEN CONCAT(LEFT(COALESCE(p.product_title, 'Untitled'), 48), ' [', a.parent_asin, ']') ELSE NULL END AS product_picker,\n",
         "  COALESCE(p.recommendation, 'INSUFFICIENT DATA') AS live_recommendation,\n",
         "  COALESCE(p.confidence, 'Low') AS confidence,\n",
         "  COALESCE(p.reviews, 0) AS live_reviews,\n",
@@ -313,6 +327,7 @@
         "  COALESCE(p.product_title, 'Untitled') AS product_title,\n",
         "  COALESCE(p.brand, 'Unknown') AS brand,\n",
         "  CONCAT(COALESCE(p.product_title, ''), ' | ', c.parent_asin, ' | ', COALESCE(p.brand, '')) AS product_search,\n",
+        "  CASE WHEN COALESCE(p.reviews, 0) >= 50 THEN CONCAT(LEFT(COALESCE(p.product_title, 'Untitled'), 48), ' [', c.parent_asin, ']') ELSE NULL END AS product_picker,\n",
         "  COALESCE(p.recommendation, 'INSUFFICIENT DATA') AS live_recommendation,\n",
         "  COALESCE(p.confidence, 'Low') AS confidence,\n",
         "  COALESCE(p.reviews, 0) AS live_reviews,\n",
@@ -325,7 +340,7 @@
     },
     {
       "name": "ds_product_reviews",
-      "displayName": "Live Stream & 4-Year Review Feed",
+      "displayName": "Live Stream & 4-Year Review Feed (Fast)",
       "queryLines": [
         "SELECT\n",
         "  'LIVE STREAM' AS source,\n",
@@ -336,6 +351,7 @@
         "  COALESCE(s.product_title, 'Untitled') AS product_title,\n",
         "  COALESCE(s.brand, 'Unknown') AS brand,\n",
         "  CONCAT(COALESCE(s.product_title, ''), ' | ', s.parent_asin, ' | ', COALESCE(s.brand, '')) AS product_search,\n",
+        "  CASE WHEN COALESCE(p.reviews, 0) >= 50 THEN CONCAT(LEFT(COALESCE(s.product_title, 'Untitled'), 48), ' [', s.parent_asin, ']') ELSE NULL END AS product_picker,\n",
         "  COALESCE(p.recommendation, 'INSUFFICIENT DATA') AS live_recommendation,\n",
         "  COALESCE(p.confidence, 'Low') AS confidence,\n",
         "  COALESCE(p.reviews, 1) AS live_reviews,\n",
@@ -350,30 +366,31 @@
         "UNION ALL\n",
         "SELECT\n",
         "  '4-YR ARCHIVE' AS source,\n",
-        "  CAST(r.year AS STRING) AS review_year,\n",
-        "  CAST(r.review_date AS STRING) AS review_date,\n",
-        "  r.category,\n",
-        "  r.parent_asin,\n",
-        "  COALESCE(r.product_title, 'Untitled') AS product_title,\n",
-        "  COALESCE(r.brand, 'Unknown') AS brand,\n",
-        "  CONCAT(COALESCE(r.product_title, ''), ' | ', r.parent_asin, ' | ', COALESCE(r.brand, '')) AS product_search,\n",
+        "  q.review_year,\n",
+        "  q.review_date,\n",
+        "  q.category,\n",
+        "  q.parent_asin,\n",
+        "  q.product_title,\n",
+        "  q.brand,\n",
+        "  CONCAT(q.product_title, ' | ', q.parent_asin, ' | ', q.brand) AS product_search,\n",
+        "  CASE WHEN COALESCE(p.reviews, 0) >= 50 THEN CONCAT(LEFT(q.product_title, 48), ' [', q.parent_asin, ']') ELSE NULL END AS product_picker,\n",
         "  COALESCE(p.recommendation, 'INSUFFICIENT DATA') AS live_recommendation,\n",
         "  COALESCE(p.confidence, 'Low') AS confidence,\n",
         "  COALESCE(p.reviews, 1) AS live_reviews,\n",
-        "  r.rating,\n",
-        "  r.sentiment AS actual_sentiment,\n",
-        "  r.predicted_sentiment,\n",
-        "  r.title,\n",
-        "  LEFT(r.text, 240) AS review_excerpt\n",
-        "FROM reviews_scored r\n",
+        "  q.rating,\n",
+        "  q.actual_sentiment,\n",
+        "  q.predicted_sentiment,\n",
+        "  q.title,\n",
+        "  q.review_excerpt\n",
+        "FROM dashboard_review_quotes q\n",
         "LEFT JOIN product_recommendations p\n",
-        "  ON r.parent_asin = p.parent_asin AND r.category = p.category\n",
+        "  ON q.parent_asin = p.parent_asin AND q.category = p.category\n",
         "ORDER BY source DESC, review_date DESC"
       ]
     },
     {
       "name": "ds_compare_a",
-      "displayName": "Product A Comparison Scorecard",
+      "displayName": "Product A Scorecard",
       "queryLines": [
         "WITH new_stream AS (\n",
         "  SELECT\n",
@@ -423,6 +440,7 @@
         "    brand,\n",
         "    category,\n",
         "    CONCAT(product_title, ' | ', parent_asin, ' | ', brand) AS product_search,\n",
+        "    CASE WHEN live_reviews >= 50 THEN CONCAT(LEFT(product_title, 48), ' [', parent_asin, ']') ELSE NULL END AS product_picker,\n",
         "    price,\n",
         "    live_reviews,\n",
         "    live_positive,\n",
@@ -464,6 +482,7 @@
         "  brand,\n",
         "  category,\n",
         "  product_search,\n",
+        "  product_picker,\n",
         "  price,\n",
         "  live_reviews,\n",
         "  live_positive,\n",
@@ -564,6 +583,7 @@
         "  c.product_title,\n",
         "  c.brand,\n",
         "  CONCAT(c.product_title, ' | ', c.parent_asin, ' | ', c.brand) AS product_search,\n",
+        "  CASE WHEN COALESCE(p.reviews, c.reviews) >= 50 THEN CONCAT(LEFT(c.product_title, 48), ' [', c.parent_asin, ']') ELSE NULL END AS product_picker,\n",
         "  COALESCE(p.recommendation, 'INSUFFICIENT DATA') AS live_recommendation,\n",
         "  COALESCE(p.confidence, 'Low') AS confidence,\n",
         "  COALESCE(p.reviews, c.reviews) AS live_reviews,\n",
@@ -596,8 +616,38 @@
       ]
     },
     {
+      "name": "ds_compare_a_aspects",
+      "displayName": "Product A Aspects",
+      "queryLines": [
+        "SELECT\n",
+        "  a.parent_asin,\n",
+        "  a.category,\n",
+        "  COALESCE(p.product_title, 'Untitled') AS product_title,\n",
+        "  COALESCE(p.brand, 'Unknown') AS brand,\n",
+        "  CONCAT(COALESCE(p.product_title, ''), ' | ', a.parent_asin, ' | ', COALESCE(p.brand, '')) AS product_search,\n",
+        "  CASE WHEN COALESCE(p.reviews, 0) >= 50 THEN CONCAT(LEFT(COALESCE(p.product_title, 'Untitled'), 48), ' [', a.parent_asin, ']') ELSE NULL END AS product_picker,\n",
+        "  COALESCE(p.recommendation, 'INSUFFICIENT DATA') AS live_recommendation,\n",
+        "  COALESCE(p.confidence, 'Low') AS confidence,\n",
+        "  COALESCE(p.reviews, 0) AS live_reviews,\n",
+        "  a.aspect,\n",
+        "  a.mentions,\n",
+        "  a.pos_mentions,\n",
+        "  a.neg_mentions\n",
+        "FROM product_aspect_sentiment a\n",
+        "INNER JOIN product_recommendations p\n",
+        "  ON a.parent_asin = p.parent_asin AND a.category = p.category"
+      ],
+      "columns": [
+        {
+          "displayName": "Aspect Positive Share",
+          "description": "Positive aspect share (0-1)",
+          "expression": "SUM(`pos_mentions`) * 1.0 / SUM(`mentions`)"
+        }
+      ]
+    },
+    {
       "name": "ds_compare_b",
-      "displayName": "Product B Comparison Scorecard",
+      "displayName": "Product B Scorecard",
       "queryLines": [
         "WITH new_stream AS (\n",
         "  SELECT\n",
@@ -647,6 +697,7 @@
         "    brand,\n",
         "    category,\n",
         "    CONCAT(product_title, ' | ', parent_asin, ' | ', brand) AS product_search,\n",
+        "    CASE WHEN live_reviews >= 50 THEN CONCAT(LEFT(product_title, 48), ' [', parent_asin, ']') ELSE NULL END AS product_picker,\n",
         "    price,\n",
         "    live_reviews,\n",
         "    live_positive,\n",
@@ -688,6 +739,7 @@
         "  brand,\n",
         "  category,\n",
         "  product_search,\n",
+        "  product_picker,\n",
         "  price,\n",
         "  live_reviews,\n",
         "  live_positive,\n",
@@ -788,6 +840,7 @@
         "  c.product_title,\n",
         "  c.brand,\n",
         "  CONCAT(c.product_title, ' | ', c.parent_asin, ' | ', c.brand) AS product_search,\n",
+        "  CASE WHEN COALESCE(p.reviews, c.reviews) >= 50 THEN CONCAT(LEFT(c.product_title, 48), ' [', c.parent_asin, ']') ELSE NULL END AS product_picker,\n",
         "  COALESCE(p.recommendation, 'INSUFFICIENT DATA') AS live_recommendation,\n",
         "  COALESCE(p.confidence, 'Low') AS confidence,\n",
         "  COALESCE(p.reviews, c.reviews) AS live_reviews,\n",
@@ -816,6 +869,36 @@
           "displayName": "Year Avg Rating",
           "description": "Weighted average rating",
           "expression": "SUM(`rating_sum`) * 1.0 / SUM(`reviews`)"
+        }
+      ]
+    },
+    {
+      "name": "ds_compare_b_aspects",
+      "displayName": "Product B Aspects",
+      "queryLines": [
+        "SELECT\n",
+        "  a.parent_asin,\n",
+        "  a.category,\n",
+        "  COALESCE(p.product_title, 'Untitled') AS product_title,\n",
+        "  COALESCE(p.brand, 'Unknown') AS brand,\n",
+        "  CONCAT(COALESCE(p.product_title, ''), ' | ', a.parent_asin, ' | ', COALESCE(p.brand, '')) AS product_search,\n",
+        "  CASE WHEN COALESCE(p.reviews, 0) >= 50 THEN CONCAT(LEFT(COALESCE(p.product_title, 'Untitled'), 48), ' [', a.parent_asin, ']') ELSE NULL END AS product_picker,\n",
+        "  COALESCE(p.recommendation, 'INSUFFICIENT DATA') AS live_recommendation,\n",
+        "  COALESCE(p.confidence, 'Low') AS confidence,\n",
+        "  COALESCE(p.reviews, 0) AS live_reviews,\n",
+        "  a.aspect,\n",
+        "  a.mentions,\n",
+        "  a.pos_mentions,\n",
+        "  a.neg_mentions\n",
+        "FROM product_aspect_sentiment a\n",
+        "INNER JOIN product_recommendations p\n",
+        "  ON a.parent_asin = p.parent_asin AND a.category = p.category"
+      ],
+      "columns": [
+        {
+          "displayName": "Aspect Positive Share",
+          "description": "Positive aspect share (0-1)",
+          "expression": "SUM(`pos_mentions`) * 1.0 / SUM(`mentions`)"
         }
       ]
     },
@@ -856,6 +939,33 @@
           "displayName": "Avg Rating",
           "description": "Weighted avg star rating",
           "expression": "SUM(`rating_sum`) * 1.0 / SUM(`reviews`)"
+        }
+      ]
+    },
+    {
+      "name": "ds_monthly_sentiment",
+      "displayName": "Monthly Sentiment Trajectory",
+      "queryLines": [
+        "SELECT\n",
+        "  TO_DATE(CONCAT(review_month, '-01')) AS month_date,\n",
+        "  category,\n",
+        "  reviews,\n",
+        "  positive,\n",
+        "  negative\n",
+        "FROM agg_monthly\n",
+        "WHERE review_month < '2026-09'\n",
+        "ORDER BY month_date, category"
+      ],
+      "columns": [
+        {
+          "displayName": "Monthly Positive Share",
+          "description": "Positive share (0-1)",
+          "expression": "SUM(`positive`) * 1.0 / SUM(`reviews`)"
+        },
+        {
+          "displayName": "Monthly Negative Share",
+          "description": "Negative share (0-1)",
+          "expression": "SUM(`negative`) * 1.0 / SUM(`reviews`)"
         }
       ]
     },
@@ -908,6 +1018,13 @@
         "  title\n",
         "FROM stream_scored\n",
         "ORDER BY ingested_at DESC"
+      ],
+      "columns": [
+        {
+          "displayName": "Negative Alert Share",
+          "description": "Share of streamed events flagged negative (0-1)",
+          "expression": "SUM(CASE WHEN `is_negative_alert` THEN 1 ELSE 0 END) * 1.0 / COUNT(`review_id`)"
+        }
       ]
     },
     {
@@ -964,6 +1081,35 @@
         "FROM agg_top_words\n",
         "GROUP BY category, sentiment, word\n",
         "ORDER BY mentions DESC"
+      ]
+    },
+    {
+      "name": "ds_top_words_top15",
+      "displayName": "Top Positive & Negative Distinctive NLP Tokens",
+      "queryLines": [
+        "WITH agg AS (\n",
+        "  SELECT\n",
+        "    sentiment,\n",
+        "    word,\n",
+        "    SUM(n) AS mentions,\n",
+        "    ROUND(AVG(lift), 2) AS avg_lift\n",
+        "  FROM agg_top_words\n",
+        "  GROUP BY sentiment, word\n",
+        "),\n",
+        "ranked AS (\n",
+        "  SELECT\n",
+        "    CONCAT(word, ' (', sentiment, ')') AS token_label,\n",
+        "    sentiment,\n",
+        "    word,\n",
+        "    mentions,\n",
+        "    avg_lift,\n",
+        "    ROW_NUMBER() OVER (PARTITION BY sentiment ORDER BY mentions DESC) AS rn\n",
+        "  FROM agg\n",
+        ")\n",
+        "SELECT token_label, sentiment, word, mentions, avg_lift\n",
+        "FROM ranked\n",
+        "WHERE rn <= 8\n",
+        "ORDER BY sentiment, mentions DESC"
       ]
     },
     {
@@ -1035,7 +1181,7 @@
             "name": "p1-title",
             "multilineTextboxSpec": {
               "lines": [
-                "# ReviewSense AI \u2014 Real-Time 4-Year Product Buying Advisor\n"
+                "# ReviewSense AI \u2014 Real-Time Category Browser & Product Buying Advisor\n"
               ]
             }
           },
@@ -1051,7 +1197,7 @@
             "name": "p1-subtitle",
             "multilineTextboxSpec": {
               "lines": [
-                "Type a product name, brand, or Parent ASIN below (or click Ask Genie) to check 2023\u20132026 reviews + live stream events and compute a live BUY / DON'T BUY prediction."
+                "Step 1: Choose a Category to list all products from the dataset on the left. Step 2: Select a Product from the dropdown (or search any keyword/ASIN) to inspect its 4-year reviews (2023\u20132026) and live BUY / DON'T BUY prediction beside it."
               ]
             }
           },
@@ -1064,94 +1210,94 @@
         },
         {
           "widget": {
-            "name": "flt-product-search",
+            "name": "flt-p1-category",
             "queries": [
               {
-                "name": "q_flt-product-search_ds_advisor_live",
+                "name": "q_flt-p1-category_ds_advisor_live",
                 "query": {
                   "datasetName": "ds_advisor_live",
                   "fields": [
                     {
-                      "name": "product_search",
-                      "expression": "`product_search`"
+                      "name": "category",
+                      "expression": "`category`"
                     }
                   ],
                   "disaggregated": false
                 }
               },
               {
-                "name": "q_flt-product-search_ds_product_4yr",
+                "name": "q_flt-p1-category_ds_product_4yr",
                 "query": {
                   "datasetName": "ds_product_4yr",
                   "fields": [
                     {
-                      "name": "product_search",
-                      "expression": "`product_search`"
+                      "name": "category",
+                      "expression": "`category`"
                     }
                   ],
                   "disaggregated": false
                 }
               },
               {
-                "name": "q_flt-product-search_ds_product_7factors",
+                "name": "q_flt-p1-category_ds_product_7factors",
                 "query": {
                   "datasetName": "ds_product_7factors",
                   "fields": [
                     {
-                      "name": "product_search",
-                      "expression": "`product_search`"
+                      "name": "category",
+                      "expression": "`category`"
                     }
                   ],
                   "disaggregated": false
                 }
               },
               {
-                "name": "q_flt-product-search_ds_product_stars",
+                "name": "q_flt-p1-category_ds_product_stars",
                 "query": {
                   "datasetName": "ds_product_stars",
                   "fields": [
                     {
-                      "name": "product_search",
-                      "expression": "`product_search`"
+                      "name": "category",
+                      "expression": "`category`"
                     }
                   ],
                   "disaggregated": false
                 }
               },
               {
-                "name": "q_flt-product-search_ds_product_aspects",
+                "name": "q_flt-p1-category_ds_product_aspects",
                 "query": {
                   "datasetName": "ds_product_aspects",
                   "fields": [
                     {
-                      "name": "product_search",
-                      "expression": "`product_search`"
+                      "name": "category",
+                      "expression": "`category`"
                     }
                   ],
                   "disaggregated": false
                 }
               },
               {
-                "name": "q_flt-product-search_ds_product_complaints",
+                "name": "q_flt-p1-category_ds_product_complaints",
                 "query": {
                   "datasetName": "ds_product_complaints",
                   "fields": [
                     {
-                      "name": "product_search",
-                      "expression": "`product_search`"
+                      "name": "category",
+                      "expression": "`category`"
                     }
                   ],
                   "disaggregated": false
                 }
               },
               {
-                "name": "q_flt-product-search_ds_product_reviews",
+                "name": "q_flt-p1-category_ds_product_reviews",
                 "query": {
                   "datasetName": "ds_product_reviews",
                   "fields": [
                     {
-                      "name": "product_search",
-                      "expression": "`product_search`"
+                      "name": "category",
+                      "expression": "`category`"
                     }
                   ],
                   "disaggregated": false
@@ -1160,56 +1306,205 @@
             ],
             "spec": {
               "version": 2,
-              "widgetType": "filter-text-entry",
-              "matchMode": "contains",
-              "isCaseSensitive": false,
+              "widgetType": "filter-multi-select",
               "encodings": {
                 "fields": [
                   {
-                    "fieldName": "product_search",
-                    "displayName": "1. Product Input (Name / Brand / ASIN)",
-                    "queryName": "q_flt-product-search_ds_advisor_live"
+                    "fieldName": "category",
+                    "displayName": "1. Choose Category",
+                    "queryName": "q_flt-p1-category_ds_advisor_live"
                   },
                   {
-                    "fieldName": "product_search",
-                    "displayName": "1. Product Input (Name / Brand / ASIN)",
-                    "queryName": "q_flt-product-search_ds_product_4yr"
+                    "fieldName": "category",
+                    "displayName": "1. Choose Category",
+                    "queryName": "q_flt-p1-category_ds_product_4yr"
                   },
                   {
-                    "fieldName": "product_search",
-                    "displayName": "1. Product Input (Name / Brand / ASIN)",
-                    "queryName": "q_flt-product-search_ds_product_7factors"
+                    "fieldName": "category",
+                    "displayName": "1. Choose Category",
+                    "queryName": "q_flt-p1-category_ds_product_7factors"
                   },
                   {
-                    "fieldName": "product_search",
-                    "displayName": "1. Product Input (Name / Brand / ASIN)",
-                    "queryName": "q_flt-product-search_ds_product_stars"
+                    "fieldName": "category",
+                    "displayName": "1. Choose Category",
+                    "queryName": "q_flt-p1-category_ds_product_stars"
                   },
                   {
-                    "fieldName": "product_search",
-                    "displayName": "1. Product Input (Name / Brand / ASIN)",
-                    "queryName": "q_flt-product-search_ds_product_aspects"
+                    "fieldName": "category",
+                    "displayName": "1. Choose Category",
+                    "queryName": "q_flt-p1-category_ds_product_aspects"
                   },
                   {
-                    "fieldName": "product_search",
-                    "displayName": "1. Product Input (Name / Brand / ASIN)",
-                    "queryName": "q_flt-product-search_ds_product_complaints"
+                    "fieldName": "category",
+                    "displayName": "1. Choose Category",
+                    "queryName": "q_flt-p1-category_ds_product_complaints"
                   },
                   {
-                    "fieldName": "product_search",
-                    "displayName": "1. Product Input (Name / Brand / ASIN)",
-                    "queryName": "q_flt-product-search_ds_product_reviews"
+                    "fieldName": "category",
+                    "displayName": "1. Choose Category",
+                    "queryName": "q_flt-p1-category_ds_product_reviews"
                   }
                 ]
               },
               "frame": {
                 "showTitle": true,
-                "title": "1. Product Input (Name / Brand / ASIN)"
+                "title": "1. Choose Category"
               }
             }
           },
           "position": {
             "x": 0,
+            "y": 2,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "flt-p1-product-picker",
+            "queries": [
+              {
+                "name": "q_flt-p1-product-picker_ds_advisor_live",
+                "query": {
+                  "datasetName": "ds_advisor_live",
+                  "fields": [
+                    {
+                      "name": "product_picker",
+                      "expression": "`product_picker`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_flt-p1-product-picker_ds_product_4yr",
+                "query": {
+                  "datasetName": "ds_product_4yr",
+                  "fields": [
+                    {
+                      "name": "product_picker",
+                      "expression": "`product_picker`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_flt-p1-product-picker_ds_product_7factors",
+                "query": {
+                  "datasetName": "ds_product_7factors",
+                  "fields": [
+                    {
+                      "name": "product_picker",
+                      "expression": "`product_picker`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_flt-p1-product-picker_ds_product_stars",
+                "query": {
+                  "datasetName": "ds_product_stars",
+                  "fields": [
+                    {
+                      "name": "product_picker",
+                      "expression": "`product_picker`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_flt-p1-product-picker_ds_product_aspects",
+                "query": {
+                  "datasetName": "ds_product_aspects",
+                  "fields": [
+                    {
+                      "name": "product_picker",
+                      "expression": "`product_picker`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_flt-p1-product-picker_ds_product_complaints",
+                "query": {
+                  "datasetName": "ds_product_complaints",
+                  "fields": [
+                    {
+                      "name": "product_picker",
+                      "expression": "`product_picker`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_flt-p1-product-picker_ds_product_reviews",
+                "query": {
+                  "datasetName": "ds_product_reviews",
+                  "fields": [
+                    {
+                      "name": "product_picker",
+                      "expression": "`product_picker`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-single-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "product_picker",
+                    "displayName": "2. Select Product (50+ Reviews Dropdown)",
+                    "queryName": "q_flt-p1-product-picker_ds_advisor_live"
+                  },
+                  {
+                    "fieldName": "product_picker",
+                    "displayName": "2. Select Product (50+ Reviews Dropdown)",
+                    "queryName": "q_flt-p1-product-picker_ds_product_4yr"
+                  },
+                  {
+                    "fieldName": "product_picker",
+                    "displayName": "2. Select Product (50+ Reviews Dropdown)",
+                    "queryName": "q_flt-p1-product-picker_ds_product_7factors"
+                  },
+                  {
+                    "fieldName": "product_picker",
+                    "displayName": "2. Select Product (50+ Reviews Dropdown)",
+                    "queryName": "q_flt-p1-product-picker_ds_product_stars"
+                  },
+                  {
+                    "fieldName": "product_picker",
+                    "displayName": "2. Select Product (50+ Reviews Dropdown)",
+                    "queryName": "q_flt-p1-product-picker_ds_product_aspects"
+                  },
+                  {
+                    "fieldName": "product_picker",
+                    "displayName": "2. Select Product (50+ Reviews Dropdown)",
+                    "queryName": "q_flt-p1-product-picker_ds_product_complaints"
+                  },
+                  {
+                    "fieldName": "product_picker",
+                    "displayName": "2. Select Product (50+ Reviews Dropdown)",
+                    "queryName": "q_flt-p1-product-picker_ds_product_reviews"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "2. Select Product (50+ Reviews Dropdown)"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
             "y": 2,
             "width": 4,
             "height": 2
@@ -1217,94 +1512,94 @@
         },
         {
           "widget": {
-            "name": "flt-parent-asin",
+            "name": "flt-p1-product-search",
             "queries": [
               {
-                "name": "q_flt-parent-asin_ds_advisor_live",
+                "name": "q_flt-p1-product-search_ds_advisor_live",
                 "query": {
                   "datasetName": "ds_advisor_live",
                   "fields": [
                     {
-                      "name": "parent_asin",
-                      "expression": "`parent_asin`"
+                      "name": "product_search",
+                      "expression": "`product_search`"
                     }
                   ],
                   "disaggregated": false
                 }
               },
               {
-                "name": "q_flt-parent-asin_ds_product_4yr",
+                "name": "q_flt-p1-product-search_ds_product_4yr",
                 "query": {
                   "datasetName": "ds_product_4yr",
                   "fields": [
                     {
-                      "name": "parent_asin",
-                      "expression": "`parent_asin`"
+                      "name": "product_search",
+                      "expression": "`product_search`"
                     }
                   ],
                   "disaggregated": false
                 }
               },
               {
-                "name": "q_flt-parent-asin_ds_product_7factors",
+                "name": "q_flt-p1-product-search_ds_product_7factors",
                 "query": {
                   "datasetName": "ds_product_7factors",
                   "fields": [
                     {
-                      "name": "parent_asin",
-                      "expression": "`parent_asin`"
+                      "name": "product_search",
+                      "expression": "`product_search`"
                     }
                   ],
                   "disaggregated": false
                 }
               },
               {
-                "name": "q_flt-parent-asin_ds_product_stars",
+                "name": "q_flt-p1-product-search_ds_product_stars",
                 "query": {
                   "datasetName": "ds_product_stars",
                   "fields": [
                     {
-                      "name": "parent_asin",
-                      "expression": "`parent_asin`"
+                      "name": "product_search",
+                      "expression": "`product_search`"
                     }
                   ],
                   "disaggregated": false
                 }
               },
               {
-                "name": "q_flt-parent-asin_ds_product_aspects",
+                "name": "q_flt-p1-product-search_ds_product_aspects",
                 "query": {
                   "datasetName": "ds_product_aspects",
                   "fields": [
                     {
-                      "name": "parent_asin",
-                      "expression": "`parent_asin`"
+                      "name": "product_search",
+                      "expression": "`product_search`"
                     }
                   ],
                   "disaggregated": false
                 }
               },
               {
-                "name": "q_flt-parent-asin_ds_product_complaints",
+                "name": "q_flt-p1-product-search_ds_product_complaints",
                 "query": {
                   "datasetName": "ds_product_complaints",
                   "fields": [
                     {
-                      "name": "parent_asin",
-                      "expression": "`parent_asin`"
+                      "name": "product_search",
+                      "expression": "`product_search`"
                     }
                   ],
                   "disaggregated": false
                 }
               },
               {
-                "name": "q_flt-parent-asin_ds_product_reviews",
+                "name": "q_flt-p1-product-search_ds_product_reviews",
                 "query": {
                   "datasetName": "ds_product_reviews",
                   "fields": [
                     {
-                      "name": "parent_asin",
-                      "expression": "`parent_asin`"
+                      "name": "product_search",
+                      "expression": "`product_search`"
                     }
                   ],
                   "disaggregated": false
@@ -1319,61 +1614,61 @@
               "encodings": {
                 "fields": [
                   {
-                    "fieldName": "parent_asin",
-                    "displayName": "2. Exact Parent ASIN",
-                    "queryName": "q_flt-parent-asin_ds_advisor_live"
+                    "fieldName": "product_search",
+                    "displayName": "3. Search Any Product / Brand / ASIN",
+                    "queryName": "q_flt-p1-product-search_ds_advisor_live"
                   },
                   {
-                    "fieldName": "parent_asin",
-                    "displayName": "2. Exact Parent ASIN",
-                    "queryName": "q_flt-parent-asin_ds_product_4yr"
+                    "fieldName": "product_search",
+                    "displayName": "3. Search Any Product / Brand / ASIN",
+                    "queryName": "q_flt-p1-product-search_ds_product_4yr"
                   },
                   {
-                    "fieldName": "parent_asin",
-                    "displayName": "2. Exact Parent ASIN",
-                    "queryName": "q_flt-parent-asin_ds_product_7factors"
+                    "fieldName": "product_search",
+                    "displayName": "3. Search Any Product / Brand / ASIN",
+                    "queryName": "q_flt-p1-product-search_ds_product_7factors"
                   },
                   {
-                    "fieldName": "parent_asin",
-                    "displayName": "2. Exact Parent ASIN",
-                    "queryName": "q_flt-parent-asin_ds_product_stars"
+                    "fieldName": "product_search",
+                    "displayName": "3. Search Any Product / Brand / ASIN",
+                    "queryName": "q_flt-p1-product-search_ds_product_stars"
                   },
                   {
-                    "fieldName": "parent_asin",
-                    "displayName": "2. Exact Parent ASIN",
-                    "queryName": "q_flt-parent-asin_ds_product_aspects"
+                    "fieldName": "product_search",
+                    "displayName": "3. Search Any Product / Brand / ASIN",
+                    "queryName": "q_flt-p1-product-search_ds_product_aspects"
                   },
                   {
-                    "fieldName": "parent_asin",
-                    "displayName": "2. Exact Parent ASIN",
-                    "queryName": "q_flt-parent-asin_ds_product_complaints"
+                    "fieldName": "product_search",
+                    "displayName": "3. Search Any Product / Brand / ASIN",
+                    "queryName": "q_flt-p1-product-search_ds_product_complaints"
                   },
                   {
-                    "fieldName": "parent_asin",
-                    "displayName": "2. Exact Parent ASIN",
-                    "queryName": "q_flt-parent-asin_ds_product_reviews"
+                    "fieldName": "product_search",
+                    "displayName": "3. Search Any Product / Brand / ASIN",
+                    "queryName": "q_flt-p1-product-search_ds_product_reviews"
                   }
                 ]
               },
               "frame": {
                 "showTitle": true,
-                "title": "2. Exact Parent ASIN"
+                "title": "3. Search Any Product / Brand / ASIN"
               }
             }
           },
           "position": {
-            "x": 4,
+            "x": 7,
             "y": 2,
-            "width": 2,
+            "width": 3,
             "height": 2
           }
         },
         {
           "widget": {
-            "name": "flt-verdict",
+            "name": "flt-p1-verdict",
             "queries": [
               {
-                "name": "q_flt-verdict_ds_advisor_live",
+                "name": "q_flt-p1-verdict_ds_advisor_live",
                 "query": {
                   "datasetName": "ds_advisor_live",
                   "fields": [
@@ -1386,7 +1681,7 @@
                 }
               },
               {
-                "name": "q_flt-verdict_ds_product_4yr",
+                "name": "q_flt-p1-verdict_ds_product_4yr",
                 "query": {
                   "datasetName": "ds_product_4yr",
                   "fields": [
@@ -1399,7 +1694,7 @@
                 }
               },
               {
-                "name": "q_flt-verdict_ds_product_7factors",
+                "name": "q_flt-p1-verdict_ds_product_7factors",
                 "query": {
                   "datasetName": "ds_product_7factors",
                   "fields": [
@@ -1412,7 +1707,7 @@
                 }
               },
               {
-                "name": "q_flt-verdict_ds_product_stars",
+                "name": "q_flt-p1-verdict_ds_product_stars",
                 "query": {
                   "datasetName": "ds_product_stars",
                   "fields": [
@@ -1425,7 +1720,7 @@
                 }
               },
               {
-                "name": "q_flt-verdict_ds_product_aspects",
+                "name": "q_flt-p1-verdict_ds_product_aspects",
                 "query": {
                   "datasetName": "ds_product_aspects",
                   "fields": [
@@ -1438,7 +1733,7 @@
                 }
               },
               {
-                "name": "q_flt-verdict_ds_product_complaints",
+                "name": "q_flt-p1-verdict_ds_product_complaints",
                 "query": {
                   "datasetName": "ds_product_complaints",
                   "fields": [
@@ -1451,7 +1746,7 @@
                 }
               },
               {
-                "name": "q_flt-verdict_ds_product_reviews",
+                "name": "q_flt-p1-verdict_ds_product_reviews",
                 "query": {
                   "datasetName": "ds_product_reviews",
                   "fields": [
@@ -1471,374 +1766,44 @@
                 "fields": [
                   {
                     "fieldName": "live_recommendation",
-                    "displayName": "3. Verdict",
-                    "queryName": "q_flt-verdict_ds_advisor_live"
+                    "displayName": "4. Verdict Filter",
+                    "queryName": "q_flt-p1-verdict_ds_advisor_live"
                   },
                   {
                     "fieldName": "live_recommendation",
-                    "displayName": "3. Verdict",
-                    "queryName": "q_flt-verdict_ds_product_4yr"
+                    "displayName": "4. Verdict Filter",
+                    "queryName": "q_flt-p1-verdict_ds_product_4yr"
                   },
                   {
                     "fieldName": "live_recommendation",
-                    "displayName": "3. Verdict",
-                    "queryName": "q_flt-verdict_ds_product_7factors"
+                    "displayName": "4. Verdict Filter",
+                    "queryName": "q_flt-p1-verdict_ds_product_7factors"
                   },
                   {
                     "fieldName": "live_recommendation",
-                    "displayName": "3. Verdict",
-                    "queryName": "q_flt-verdict_ds_product_stars"
+                    "displayName": "4. Verdict Filter",
+                    "queryName": "q_flt-p1-verdict_ds_product_stars"
                   },
                   {
                     "fieldName": "live_recommendation",
-                    "displayName": "3. Verdict",
-                    "queryName": "q_flt-verdict_ds_product_aspects"
+                    "displayName": "4. Verdict Filter",
+                    "queryName": "q_flt-p1-verdict_ds_product_aspects"
                   },
                   {
                     "fieldName": "live_recommendation",
-                    "displayName": "3. Verdict",
-                    "queryName": "q_flt-verdict_ds_product_complaints"
+                    "displayName": "4. Verdict Filter",
+                    "queryName": "q_flt-p1-verdict_ds_product_complaints"
                   },
                   {
                     "fieldName": "live_recommendation",
-                    "displayName": "3. Verdict",
-                    "queryName": "q_flt-verdict_ds_product_reviews"
+                    "displayName": "4. Verdict Filter",
+                    "queryName": "q_flt-p1-verdict_ds_product_reviews"
                   }
                 ]
               },
               "frame": {
                 "showTitle": true,
-                "title": "3. Verdict"
-              }
-            }
-          },
-          "position": {
-            "x": 6,
-            "y": 2,
-            "width": 2,
-            "height": 2
-          }
-        },
-        {
-          "widget": {
-            "name": "flt-confidence",
-            "queries": [
-              {
-                "name": "q_flt-confidence_ds_advisor_live",
-                "query": {
-                  "datasetName": "ds_advisor_live",
-                  "fields": [
-                    {
-                      "name": "confidence",
-                      "expression": "`confidence`"
-                    }
-                  ],
-                  "disaggregated": false
-                }
-              },
-              {
-                "name": "q_flt-confidence_ds_product_4yr",
-                "query": {
-                  "datasetName": "ds_product_4yr",
-                  "fields": [
-                    {
-                      "name": "confidence",
-                      "expression": "`confidence`"
-                    }
-                  ],
-                  "disaggregated": false
-                }
-              },
-              {
-                "name": "q_flt-confidence_ds_product_7factors",
-                "query": {
-                  "datasetName": "ds_product_7factors",
-                  "fields": [
-                    {
-                      "name": "confidence",
-                      "expression": "`confidence`"
-                    }
-                  ],
-                  "disaggregated": false
-                }
-              },
-              {
-                "name": "q_flt-confidence_ds_product_stars",
-                "query": {
-                  "datasetName": "ds_product_stars",
-                  "fields": [
-                    {
-                      "name": "confidence",
-                      "expression": "`confidence`"
-                    }
-                  ],
-                  "disaggregated": false
-                }
-              },
-              {
-                "name": "q_flt-confidence_ds_product_aspects",
-                "query": {
-                  "datasetName": "ds_product_aspects",
-                  "fields": [
-                    {
-                      "name": "confidence",
-                      "expression": "`confidence`"
-                    }
-                  ],
-                  "disaggregated": false
-                }
-              },
-              {
-                "name": "q_flt-confidence_ds_product_complaints",
-                "query": {
-                  "datasetName": "ds_product_complaints",
-                  "fields": [
-                    {
-                      "name": "confidence",
-                      "expression": "`confidence`"
-                    }
-                  ],
-                  "disaggregated": false
-                }
-              },
-              {
-                "name": "q_flt-confidence_ds_product_reviews",
-                "query": {
-                  "datasetName": "ds_product_reviews",
-                  "fields": [
-                    {
-                      "name": "confidence",
-                      "expression": "`confidence`"
-                    }
-                  ],
-                  "disaggregated": false
-                }
-              }
-            ],
-            "spec": {
-              "version": 2,
-              "widgetType": "filter-multi-select",
-              "encodings": {
-                "fields": [
-                  {
-                    "fieldName": "confidence",
-                    "displayName": "4. Confidence",
-                    "queryName": "q_flt-confidence_ds_advisor_live"
-                  },
-                  {
-                    "fieldName": "confidence",
-                    "displayName": "4. Confidence",
-                    "queryName": "q_flt-confidence_ds_product_4yr"
-                  },
-                  {
-                    "fieldName": "confidence",
-                    "displayName": "4. Confidence",
-                    "queryName": "q_flt-confidence_ds_product_7factors"
-                  },
-                  {
-                    "fieldName": "confidence",
-                    "displayName": "4. Confidence",
-                    "queryName": "q_flt-confidence_ds_product_stars"
-                  },
-                  {
-                    "fieldName": "confidence",
-                    "displayName": "4. Confidence",
-                    "queryName": "q_flt-confidence_ds_product_aspects"
-                  },
-                  {
-                    "fieldName": "confidence",
-                    "displayName": "4. Confidence",
-                    "queryName": "q_flt-confidence_ds_product_complaints"
-                  },
-                  {
-                    "fieldName": "confidence",
-                    "displayName": "4. Confidence",
-                    "queryName": "q_flt-confidence_ds_product_reviews"
-                  }
-                ]
-              },
-              "frame": {
-                "showTitle": true,
-                "title": "4. Confidence"
-              }
-            }
-          },
-          "position": {
-            "x": 8,
-            "y": 2,
-            "width": 2,
-            "height": 2
-          }
-        },
-        {
-          "widget": {
-            "name": "flt-min-reviews",
-            "queries": [
-              {
-                "name": "q_flt-min-reviews_ds_advisor_live",
-                "query": {
-                  "datasetName": "ds_advisor_live",
-                  "fields": [
-                    {
-                      "name": "min(live_reviews)",
-                      "expression": "MIN(`live_reviews`)"
-                    },
-                    {
-                      "name": "max(live_reviews)",
-                      "expression": "MAX(`live_reviews`)"
-                    }
-                  ],
-                  "disaggregated": false
-                }
-              },
-              {
-                "name": "q_flt-min-reviews_ds_product_4yr",
-                "query": {
-                  "datasetName": "ds_product_4yr",
-                  "fields": [
-                    {
-                      "name": "min(live_reviews)",
-                      "expression": "MIN(`live_reviews`)"
-                    },
-                    {
-                      "name": "max(live_reviews)",
-                      "expression": "MAX(`live_reviews`)"
-                    }
-                  ],
-                  "disaggregated": false
-                }
-              },
-              {
-                "name": "q_flt-min-reviews_ds_product_7factors",
-                "query": {
-                  "datasetName": "ds_product_7factors",
-                  "fields": [
-                    {
-                      "name": "min(live_reviews)",
-                      "expression": "MIN(`live_reviews`)"
-                    },
-                    {
-                      "name": "max(live_reviews)",
-                      "expression": "MAX(`live_reviews`)"
-                    }
-                  ],
-                  "disaggregated": false
-                }
-              },
-              {
-                "name": "q_flt-min-reviews_ds_product_stars",
-                "query": {
-                  "datasetName": "ds_product_stars",
-                  "fields": [
-                    {
-                      "name": "min(live_reviews)",
-                      "expression": "MIN(`live_reviews`)"
-                    },
-                    {
-                      "name": "max(live_reviews)",
-                      "expression": "MAX(`live_reviews`)"
-                    }
-                  ],
-                  "disaggregated": false
-                }
-              },
-              {
-                "name": "q_flt-min-reviews_ds_product_aspects",
-                "query": {
-                  "datasetName": "ds_product_aspects",
-                  "fields": [
-                    {
-                      "name": "min(live_reviews)",
-                      "expression": "MIN(`live_reviews`)"
-                    },
-                    {
-                      "name": "max(live_reviews)",
-                      "expression": "MAX(`live_reviews`)"
-                    }
-                  ],
-                  "disaggregated": false
-                }
-              },
-              {
-                "name": "q_flt-min-reviews_ds_product_complaints",
-                "query": {
-                  "datasetName": "ds_product_complaints",
-                  "fields": [
-                    {
-                      "name": "min(live_reviews)",
-                      "expression": "MIN(`live_reviews`)"
-                    },
-                    {
-                      "name": "max(live_reviews)",
-                      "expression": "MAX(`live_reviews`)"
-                    }
-                  ],
-                  "disaggregated": false
-                }
-              },
-              {
-                "name": "q_flt-min-reviews_ds_product_reviews",
-                "query": {
-                  "datasetName": "ds_product_reviews",
-                  "fields": [
-                    {
-                      "name": "min(live_reviews)",
-                      "expression": "MIN(`live_reviews`)"
-                    },
-                    {
-                      "name": "max(live_reviews)",
-                      "expression": "MAX(`live_reviews`)"
-                    }
-                  ],
-                  "disaggregated": false
-                }
-              }
-            ],
-            "spec": {
-              "version": 2,
-              "widgetType": "range-slider",
-              "encodings": {
-                "fields": [
-                  {
-                    "fieldName": "live_reviews",
-                    "displayName": "5. 4-Yr Review Count",
-                    "queryName": "q_flt-min-reviews_ds_advisor_live"
-                  },
-                  {
-                    "fieldName": "live_reviews",
-                    "displayName": "5. 4-Yr Review Count",
-                    "queryName": "q_flt-min-reviews_ds_product_4yr"
-                  },
-                  {
-                    "fieldName": "live_reviews",
-                    "displayName": "5. 4-Yr Review Count",
-                    "queryName": "q_flt-min-reviews_ds_product_7factors"
-                  },
-                  {
-                    "fieldName": "live_reviews",
-                    "displayName": "5. 4-Yr Review Count",
-                    "queryName": "q_flt-min-reviews_ds_product_stars"
-                  },
-                  {
-                    "fieldName": "live_reviews",
-                    "displayName": "5. 4-Yr Review Count",
-                    "queryName": "q_flt-min-reviews_ds_product_aspects"
-                  },
-                  {
-                    "fieldName": "live_reviews",
-                    "displayName": "5. 4-Yr Review Count",
-                    "queryName": "q_flt-min-reviews_ds_product_complaints"
-                  },
-                  {
-                    "fieldName": "live_reviews",
-                    "displayName": "5. 4-Yr Review Count",
-                    "queryName": "q_flt-min-reviews_ds_product_reviews"
-                  }
-                ]
-              },
-              "frame": {
-                "showTitle": true,
-                "title": "5. 4-Yr Review Count"
+                "title": "4. Verdict Filter"
               }
             }
           },
@@ -1876,19 +1841,18 @@
                   "displayName": "Products",
                   "format": {
                     "type": "number-plain",
-                    "abbreviation": "compact",
                     "decimalPlaces": {
                       "type": "max",
-                      "places": 1
+                      "places": 0
                     }
                   }
                 }
               },
               "frame": {
                 "showTitle": true,
-                "title": "Matched Products",
+                "title": "Products in Selection",
                 "showDescription": true,
-                "description": "Unique parent_asin matched"
+                "description": "Unique parent_asin in category/filter"
               }
             }
           },
@@ -2050,300 +2014,7 @@
         },
         {
           "widget": {
-            "name": "p1-4yr-sentiment-bar",
-            "queries": [
-              {
-                "name": "main_query",
-                "query": {
-                  "datasetName": "ds_product_4yr",
-                  "fields": [
-                    {
-                      "name": "review_year",
-                      "expression": "`review_year`"
-                    },
-                    {
-                      "name": "sum(positive)",
-                      "expression": "SUM(`positive`)"
-                    },
-                    {
-                      "name": "sum(neutral)",
-                      "expression": "SUM(`neutral`)"
-                    },
-                    {
-                      "name": "sum(negative)",
-                      "expression": "SUM(`negative`)"
-                    }
-                  ],
-                  "disaggregated": false
-                }
-              }
-            ],
-            "spec": {
-              "version": 3,
-              "widgetType": "bar",
-              "encodings": {
-                "x": {
-                  "fieldName": "review_year",
-                  "displayName": "Year",
-                  "scale": {
-                    "type": "categorical",
-                    "sort": {
-                      "by": "alphabetical"
-                    }
-                  }
-                },
-                "y": {
-                  "scale": {
-                    "type": "quantitative"
-                  },
-                  "fields": [
-                    {
-                      "name": "sum(positive)",
-                      "displayName": "Positive"
-                    },
-                    {
-                      "name": "sum(neutral)",
-                      "displayName": "Neutral"
-                    },
-                    {
-                      "name": "sum(negative)",
-                      "displayName": "Negative"
-                    }
-                  ]
-                }
-              },
-              "frame": {
-                "showTitle": true,
-                "title": "4-Year Review Volume & Sentiment (2023\u20132026 + Live Stream)"
-              }
-            }
-          },
-          "position": {
-            "x": 0,
-            "y": 7,
-            "width": 6,
-            "height": 5
-          }
-        },
-        {
-          "widget": {
-            "name": "p1-4yr-pos-trend",
-            "queries": [
-              {
-                "name": "main_query",
-                "query": {
-                  "datasetName": "ds_product_4yr",
-                  "fields": [
-                    {
-                      "name": "review_year",
-                      "expression": "`review_year`"
-                    },
-                    {
-                      "name": "measure(Year Positive Share)",
-                      "expression": "MEASURE(`Year Positive Share`)"
-                    }
-                  ],
-                  "disaggregated": false
-                }
-              }
-            ],
-            "spec": {
-              "version": 3,
-              "widgetType": "line",
-              "encodings": {
-                "x": {
-                  "fieldName": "review_year",
-                  "displayName": "Year",
-                  "scale": {
-                    "type": "categorical",
-                    "sort": {
-                      "by": "alphabetical"
-                    }
-                  }
-                },
-                "y": {
-                  "fieldName": "measure(Year Positive Share)",
-                  "displayName": "Positive Share (%)",
-                  "scale": {
-                    "type": "quantitative"
-                  },
-                  "format": {
-                    "type": "number-percent",
-                    "decimalPlaces": {
-                      "type": "max",
-                      "places": 1
-                    }
-                  }
-                }
-              },
-              "frame": {
-                "showTitle": true,
-                "title": "4-Year Positive Sentiment Trajectory (%)"
-              }
-            }
-          },
-          "position": {
-            "x": 6,
-            "y": 7,
-            "width": 6,
-            "height": 5
-          }
-        },
-        {
-          "widget": {
-            "name": "p1-7factor-bar",
-            "queries": [
-              {
-                "name": "main_query",
-                "query": {
-                  "datasetName": "ds_product_7factors",
-                  "fields": [
-                    {
-                      "name": "factor_name",
-                      "expression": "`factor_name`"
-                    },
-                    {
-                      "name": "avg(factor_score)",
-                      "expression": "AVG(`factor_score`)"
-                    }
-                  ],
-                  "disaggregated": false
-                }
-              }
-            ],
-            "spec": {
-              "version": 3,
-              "widgetType": "bar",
-              "encodings": {
-                "x": {
-                  "fieldName": "avg(factor_score)",
-                  "displayName": "Factor Score (0\u2013100)",
-                  "scale": {
-                    "type": "quantitative"
-                  }
-                },
-                "y": {
-                  "fieldName": "factor_name",
-                  "displayName": "Decision Factor",
-                  "scale": {
-                    "type": "categorical",
-                    "sort": {
-                      "by": "alphabetical"
-                    }
-                  }
-                }
-              },
-              "frame": {
-                "showTitle": true,
-                "title": "Explainable 7-Factor BUY Score Breakdown (0\u2013100)"
-              }
-            }
-          },
-          "position": {
-            "x": 0,
-            "y": 12,
-            "width": 6,
-            "height": 5
-          }
-        },
-        {
-          "widget": {
-            "name": "p1-stars-bar",
-            "queries": [
-              {
-                "name": "main_query",
-                "query": {
-                  "datasetName": "ds_product_stars",
-                  "fields": [
-                    {
-                      "name": "star_label",
-                      "expression": "`star_label`"
-                    },
-                    {
-                      "name": "count(*)",
-                      "expression": "COUNT(`*`)"
-                    }
-                  ],
-                  "disaggregated": false
-                }
-              }
-            ],
-            "spec": {
-              "version": 3,
-              "widgetType": "bar",
-              "encodings": {
-                "x": {
-                  "fieldName": "star_label",
-                  "displayName": "Rating",
-                  "scale": {
-                    "type": "categorical",
-                    "sort": {
-                      "by": "custom-order",
-                      "orderedValues": [
-                        "1 Star",
-                        "2 Stars",
-                        "3 Stars",
-                        "4 Stars",
-                        "5 Stars"
-                      ]
-                    }
-                  }
-                },
-                "y": {
-                  "fieldName": "count(*)",
-                  "displayName": "Reviews",
-                  "scale": {
-                    "type": "quantitative"
-                  }
-                },
-                "color": {
-                  "fieldName": "star_label",
-                  "scale": {
-                    "type": "categorical",
-                    "mappings": [
-                      {
-                        "value": "1 Star",
-                        "color": "#F43F5E"
-                      },
-                      {
-                        "value": "2 Stars",
-                        "color": "#FB923C"
-                      },
-                      {
-                        "value": "3 Stars",
-                        "color": "#F59E0B"
-                      },
-                      {
-                        "value": "4 Stars",
-                        "color": "#38BDF8"
-                      },
-                      {
-                        "value": "5 Stars",
-                        "color": "#10B981"
-                      }
-                    ]
-                  },
-                  "legend": {
-                    "hide": true
-                  }
-                }
-              },
-              "frame": {
-                "showTitle": true,
-                "title": "1\u20135 Star Rating Distribution (Matched Product(s))"
-              }
-            }
-          },
-          "position": {
-            "x": 6,
-            "y": 12,
-            "width": 6,
-            "height": 5
-          }
-        },
-        {
-          "widget": {
-            "name": "p1-advisor-table",
+            "name": "p1-catalog-list-table",
             "queries": [
               {
                 "name": "main_query",
@@ -2359,12 +2030,12 @@
                       "expression": "`live_buy_score`"
                     },
                     {
-                      "name": "parent_asin",
-                      "expression": "`parent_asin`"
-                    },
-                    {
                       "name": "product_title",
                       "expression": "`product_title`"
+                    },
+                    {
+                      "name": "parent_asin",
+                      "expression": "`parent_asin`"
                     },
                     {
                       "name": "brand",
@@ -2373,10 +2044,6 @@
                     {
                       "name": "category",
                       "expression": "`category`"
-                    },
-                    {
-                      "name": "price",
-                      "expression": "`price`"
                     },
                     {
                       "name": "live_reviews",
@@ -2389,30 +2056,6 @@
                     {
                       "name": "live_positive_pct",
                       "expression": "`live_positive_pct`"
-                    },
-                    {
-                      "name": "live_model_positive_pct",
-                      "expression": "`live_model_positive_pct`"
-                    },
-                    {
-                      "name": "confidence",
-                      "expression": "`confidence`"
-                    },
-                    {
-                      "name": "top_aspect",
-                      "expression": "`top_aspect`"
-                    },
-                    {
-                      "name": "top_complaint",
-                      "expression": "`top_complaint`"
-                    },
-                    {
-                      "name": "stream_new_reviews",
-                      "expression": "`stream_new_reviews`"
-                    },
-                    {
-                      "name": "reason_summary",
-                      "expression": "`reason_summary`"
                     }
                   ],
                   "disaggregated": true
@@ -2481,82 +2124,341 @@
                     }
                   },
                   {
-                    "fieldName": "parent_asin",
-                    "displayName": "Parent ASIN"
+                    "fieldName": "product_title",
+                    "displayName": "Product Name"
                   },
                   {
-                    "fieldName": "product_title",
-                    "displayName": "Product Title"
+                    "fieldName": "parent_asin",
+                    "displayName": "Parent ASIN"
                   },
                   {
                     "fieldName": "brand",
                     "displayName": "Brand"
                   },
                   {
-                    "fieldName": "category",
-                    "displayName": "Category"
-                  },
-                  {
-                    "fieldName": "price",
-                    "displayName": "Price ($)",
-                    "format": {
-                      "type": "number-currency",
-                      "currencyCode": "USD",
-                      "decimalPlaces": {
-                        "type": "exact",
-                        "places": 2
-                      }
-                    }
-                  },
-                  {
                     "fieldName": "live_reviews",
-                    "displayName": "4-Yr Reviews"
+                    "displayName": "Reviews"
                   },
                   {
                     "fieldName": "live_avg_rating",
-                    "displayName": "Avg Rating"
+                    "displayName": "Rating"
                   },
                   {
                     "fieldName": "live_positive_pct",
                     "displayName": "Pos %"
                   },
                   {
-                    "fieldName": "live_model_positive_pct",
-                    "displayName": "ML Pos %"
-                  },
-                  {
-                    "fieldName": "confidence",
-                    "displayName": "Confidence"
-                  },
-                  {
-                    "fieldName": "top_aspect",
-                    "displayName": "Top Strength"
-                  },
-                  {
-                    "fieldName": "top_complaint",
-                    "displayName": "Top Complaint"
-                  },
-                  {
-                    "fieldName": "stream_new_reviews",
-                    "displayName": "New Stream"
-                  },
-                  {
-                    "fieldName": "reason_summary",
-                    "displayName": "Explainable Decision Summary"
+                    "fieldName": "category",
+                    "displayName": "Category"
                   }
                 ]
               },
               "frame": {
                 "showTitle": true,
-                "title": "Product Buying Advisor Scorecard (Real-Time BUY / DON'T BUY Predictions)"
+                "title": "Products in Selected Category (Dataset Catalog List)",
+                "showDescription": true,
+                "description": "Sorted by 4-year review volume; choose any item in Dropdown #2 or search in #3"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 7,
+            "width": 6,
+            "height": 10
+          }
+        },
+        {
+          "widget": {
+            "name": "p1-4yr-sentiment-bar",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_product_4yr",
+                  "fields": [
+                    {
+                      "name": "review_year",
+                      "expression": "`review_year`"
+                    },
+                    {
+                      "name": "sum(positive)",
+                      "expression": "SUM(`positive`)"
+                    },
+                    {
+                      "name": "sum(neutral)",
+                      "expression": "SUM(`neutral`)"
+                    },
+                    {
+                      "name": "sum(negative)",
+                      "expression": "SUM(`negative`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "review_year",
+                  "displayName": "Year",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "alphabetical"
+                    }
+                  }
+                },
+                "y": {
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "fields": [
+                    {
+                      "name": "sum(positive)",
+                      "displayName": "Positive"
+                    },
+                    {
+                      "name": "sum(neutral)",
+                      "displayName": "Neutral"
+                    },
+                    {
+                      "name": "sum(negative)",
+                      "displayName": "Negative"
+                    }
+                  ]
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Selected Product \u2014 4-Year Reviews (2023\u20132026 + Stream)"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 7,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "p1-4yr-pos-trend",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_product_4yr",
+                  "fields": [
+                    {
+                      "name": "review_year",
+                      "expression": "`review_year`"
+                    },
+                    {
+                      "name": "measure(Year Positive Share)",
+                      "expression": "MEASURE(`Year Positive Share`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "review_year",
+                  "displayName": "Year",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "alphabetical"
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "measure(Year Positive Share)",
+                  "displayName": "Positive Share (%)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Selected Product \u2014 4-Year Positive % Trajectory"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 12,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "p1-7factor-bar",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_product_7factors",
+                  "fields": [
+                    {
+                      "name": "factor_name",
+                      "expression": "`factor_name`"
+                    },
+                    {
+                      "name": "avg(factor_score)",
+                      "expression": "AVG(`factor_score`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "avg(factor_score)",
+                  "displayName": "Factor Score (0\u2013100)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "y": {
+                  "fieldName": "factor_name",
+                  "displayName": "Decision Factor",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "alphabetical"
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Explainable 7-Factor BUY Score Breakdown (0\u2013100)"
               }
             }
           },
           "position": {
             "x": 0,
             "y": 17,
-            "width": 12,
-            "height": 6
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "p1-stars-bar",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_product_stars",
+                  "fields": [
+                    {
+                      "name": "star_label",
+                      "expression": "`star_label`"
+                    },
+                    {
+                      "name": "sum(review_count)",
+                      "expression": "SUM(`review_count`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "star_label",
+                  "displayName": "Rating",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "custom-order",
+                      "orderedValues": [
+                        "1 Star",
+                        "2 Stars",
+                        "3 Stars",
+                        "4 Stars",
+                        "5 Stars"
+                      ]
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "sum(review_count)",
+                  "displayName": "Reviews",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "star_label",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "1 Star",
+                        "color": "#F43F5E"
+                      },
+                      {
+                        "value": "2 Stars",
+                        "color": "#FB923C"
+                      },
+                      {
+                        "value": "3 Stars",
+                        "color": "#F59E0B"
+                      },
+                      {
+                        "value": "4 Stars",
+                        "color": "#38BDF8"
+                      },
+                      {
+                        "value": "5 Stars",
+                        "color": "#10B981"
+                      }
+                    ]
+                  },
+                  "legend": {
+                    "hide": true
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "1\u20135 Star Rating Distribution (Selected Product / Category)"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 17,
+            "width": 6,
+            "height": 5
           }
         },
         {
@@ -2612,13 +2514,13 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Aspect Strengths (Matched Product(s))"
+                "title": "Aspect Strengths (Battery, Sound, Quality, Value...)"
               }
             }
           },
           "position": {
             "x": 0,
-            "y": 23,
+            "y": 22,
             "width": 6,
             "height": 5
           }
@@ -2669,14 +2571,222 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Top Customer Complaints (Matched Product(s))"
+                "title": "Top Customer Complaints (Selected Product / Category)"
               }
             }
           },
           "position": {
             "x": 6,
-            "y": 23,
+            "y": 22,
             "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "p1-verdict-pie",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_advisor_live",
+                  "fields": [
+                    {
+                      "name": "live_recommendation",
+                      "expression": "`live_recommendation`"
+                    },
+                    {
+                      "name": "count(parent_asin)",
+                      "expression": "COUNT(`parent_asin`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "pie",
+              "encodings": {
+                "angle": {
+                  "fieldName": "count(parent_asin)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Products"
+                },
+                "color": {
+                  "fieldName": "live_recommendation",
+                  "displayName": "Verdict",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "BUY",
+                        "color": "#10B981"
+                      },
+                      {
+                        "value": "DON'T BUY",
+                        "color": "#F43F5E"
+                      },
+                      {
+                        "value": "INSUFFICIENT DATA",
+                        "color": "#F59E0B"
+                      }
+                    ]
+                  }
+                },
+                "label": {
+                  "show": true
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Verdict Mix in Selection"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 27,
+            "width": 4,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "p1-advisor-detail-table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_advisor_live",
+                  "fields": [
+                    {
+                      "name": "live_recommendation",
+                      "expression": "`live_recommendation`"
+                    },
+                    {
+                      "name": "live_buy_score",
+                      "expression": "`live_buy_score`"
+                    },
+                    {
+                      "name": "parent_asin",
+                      "expression": "`parent_asin`"
+                    },
+                    {
+                      "name": "product_title",
+                      "expression": "`product_title`"
+                    },
+                    {
+                      "name": "price",
+                      "expression": "`price`"
+                    },
+                    {
+                      "name": "live_model_positive_pct",
+                      "expression": "`live_model_positive_pct`"
+                    },
+                    {
+                      "name": "confidence",
+                      "expression": "`confidence`"
+                    },
+                    {
+                      "name": "top_aspect",
+                      "expression": "`top_aspect`"
+                    },
+                    {
+                      "name": "top_complaint",
+                      "expression": "`top_complaint`"
+                    },
+                    {
+                      "name": "stream_new_reviews",
+                      "expression": "`stream_new_reviews`"
+                    },
+                    {
+                      "name": "reason_summary",
+                      "expression": "`reason_summary`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "live_recommendation",
+                    "displayName": "Verdict"
+                  },
+                  {
+                    "fieldName": "live_buy_score",
+                    "displayName": "BUY Score",
+                    "format": {
+                      "type": "number-plain",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 1
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "parent_asin",
+                    "displayName": "Parent ASIN"
+                  },
+                  {
+                    "fieldName": "product_title",
+                    "displayName": "Product"
+                  },
+                  {
+                    "fieldName": "price",
+                    "displayName": "Price ($)",
+                    "format": {
+                      "type": "number-currency",
+                      "currencyCode": "USD",
+                      "decimalPlaces": {
+                        "type": "exact",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "live_model_positive_pct",
+                    "displayName": "ML Pos %"
+                  },
+                  {
+                    "fieldName": "confidence",
+                    "displayName": "Confidence"
+                  },
+                  {
+                    "fieldName": "top_aspect",
+                    "displayName": "Top Strength"
+                  },
+                  {
+                    "fieldName": "top_complaint",
+                    "displayName": "Top Complaint"
+                  },
+                  {
+                    "fieldName": "stream_new_reviews",
+                    "displayName": "New Stream"
+                  },
+                  {
+                    "fieldName": "reason_summary",
+                    "displayName": "Explainable Decision Summary"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Full Explainable Decision Summary (Price, ML %, Strengths, Complaints)"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 27,
+            "width": 8,
             "height": 5
           }
         },
@@ -2783,13 +2893,13 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Live Stream & 4-Year Review Feed (Matched Product(s))"
+                "title": "Live Stream & Top Customer Review Quotes (Selected Product / Category)"
               }
             }
           },
           "position": {
             "x": 0,
-            "y": 28,
+            "y": 32,
             "width": 12,
             "height": 6
           }
@@ -2823,7 +2933,7 @@
             "name": "cmp-subtitle",
             "multilineTextboxSpec": {
               "lines": [
-                "Enter two competing products or Parent ASINs (e.g. Echo Dot 3rd Gen vs Echo Dot 4th Gen, or Anker vs Belkin) to compare 4-year trends & BUY scores side-by-side."
+                "Select Product A on the left and Product B on the right from the dropdowns (or search any product/ASIN) to compare BUY scores, 4-year trends, and aspect strengths side-by-side."
               ]
             }
           },
@@ -2832,6 +2942,85 @@
             "y": 1,
             "width": 12,
             "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "flt-cmp-a-pick",
+            "queries": [
+              {
+                "name": "q_flt-cmp-a-pick_ds_compare_a",
+                "query": {
+                  "datasetName": "ds_compare_a",
+                  "fields": [
+                    {
+                      "name": "product_picker",
+                      "expression": "`product_picker`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_flt-cmp-a-pick_ds_compare_a_4yr",
+                "query": {
+                  "datasetName": "ds_compare_a_4yr",
+                  "fields": [
+                    {
+                      "name": "product_picker",
+                      "expression": "`product_picker`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_flt-cmp-a-pick_ds_compare_a_aspects",
+                "query": {
+                  "datasetName": "ds_compare_a_aspects",
+                  "fields": [
+                    {
+                      "name": "product_picker",
+                      "expression": "`product_picker`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-single-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "product_picker",
+                    "displayName": "Product A Dropdown (50+ Rev)",
+                    "queryName": "q_flt-cmp-a-pick_ds_compare_a"
+                  },
+                  {
+                    "fieldName": "product_picker",
+                    "displayName": "Product A Dropdown (50+ Rev)",
+                    "queryName": "q_flt-cmp-a-pick_ds_compare_a_4yr"
+                  },
+                  {
+                    "fieldName": "product_picker",
+                    "displayName": "Product A Dropdown (50+ Rev)",
+                    "queryName": "q_flt-cmp-a-pick_ds_compare_a_aspects"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Product A Dropdown (50+ Rev)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 3,
+            "height": 2
           }
         },
         {
@@ -2863,6 +3052,19 @@
                   ],
                   "disaggregated": false
                 }
+              },
+              {
+                "name": "q_flt-cmp-a-kw_ds_compare_a_aspects",
+                "query": {
+                  "datasetName": "ds_compare_a_aspects",
+                  "fields": [
+                    {
+                      "name": "product_search",
+                      "expression": "`product_search`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
               }
             ],
             "spec": {
@@ -2874,54 +3076,72 @@
                 "fields": [
                   {
                     "fieldName": "product_search",
-                    "displayName": "Product A Input (Name / Brand)",
+                    "displayName": "Product A Search (Name / ASIN)",
                     "queryName": "q_flt-cmp-a-kw_ds_compare_a"
                   },
                   {
                     "fieldName": "product_search",
-                    "displayName": "Product A Input (Name / Brand)",
+                    "displayName": "Product A Search (Name / ASIN)",
                     "queryName": "q_flt-cmp-a-kw_ds_compare_a_4yr"
+                  },
+                  {
+                    "fieldName": "product_search",
+                    "displayName": "Product A Search (Name / ASIN)",
+                    "queryName": "q_flt-cmp-a-kw_ds_compare_a_aspects"
                   }
                 ]
               },
               "frame": {
                 "showTitle": true,
-                "title": "Product A Input (Name / Brand)"
+                "title": "Product A Search (Name / ASIN)"
               }
             }
           },
           "position": {
-            "x": 0,
+            "x": 3,
             "y": 2,
-            "width": 4,
+            "width": 3,
             "height": 2
           }
         },
         {
           "widget": {
-            "name": "flt-cmp-a-asin",
+            "name": "flt-cmp-b-pick",
             "queries": [
               {
-                "name": "q_flt-cmp-a-asin_ds_compare_a",
+                "name": "q_flt-cmp-b-pick_ds_compare_b",
                 "query": {
-                  "datasetName": "ds_compare_a",
+                  "datasetName": "ds_compare_b",
                   "fields": [
                     {
-                      "name": "parent_asin",
-                      "expression": "`parent_asin`"
+                      "name": "product_picker",
+                      "expression": "`product_picker`"
                     }
                   ],
                   "disaggregated": false
                 }
               },
               {
-                "name": "q_flt-cmp-a-asin_ds_compare_a_4yr",
+                "name": "q_flt-cmp-b-pick_ds_compare_b_4yr",
                 "query": {
-                  "datasetName": "ds_compare_a_4yr",
+                  "datasetName": "ds_compare_b_4yr",
                   "fields": [
                     {
-                      "name": "parent_asin",
-                      "expression": "`parent_asin`"
+                      "name": "product_picker",
+                      "expression": "`product_picker`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_flt-cmp-b-pick_ds_compare_b_aspects",
+                "query": {
+                  "datasetName": "ds_compare_b_aspects",
+                  "fields": [
+                    {
+                      "name": "product_picker",
+                      "expression": "`product_picker`"
                     }
                   ],
                   "disaggregated": false
@@ -2930,33 +3150,36 @@
             ],
             "spec": {
               "version": 2,
-              "widgetType": "filter-text-entry",
-              "matchMode": "contains",
-              "isCaseSensitive": false,
+              "widgetType": "filter-single-select",
               "encodings": {
                 "fields": [
                   {
-                    "fieldName": "parent_asin",
-                    "displayName": "Product A ASIN",
-                    "queryName": "q_flt-cmp-a-asin_ds_compare_a"
+                    "fieldName": "product_picker",
+                    "displayName": "Product B Dropdown (50+ Rev)",
+                    "queryName": "q_flt-cmp-b-pick_ds_compare_b"
                   },
                   {
-                    "fieldName": "parent_asin",
-                    "displayName": "Product A ASIN",
-                    "queryName": "q_flt-cmp-a-asin_ds_compare_a_4yr"
+                    "fieldName": "product_picker",
+                    "displayName": "Product B Dropdown (50+ Rev)",
+                    "queryName": "q_flt-cmp-b-pick_ds_compare_b_4yr"
+                  },
+                  {
+                    "fieldName": "product_picker",
+                    "displayName": "Product B Dropdown (50+ Rev)",
+                    "queryName": "q_flt-cmp-b-pick_ds_compare_b_aspects"
                   }
                 ]
               },
               "frame": {
                 "showTitle": true,
-                "title": "Product A ASIN"
+                "title": "Product B Dropdown (50+ Rev)"
               }
             }
           },
           "position": {
-            "x": 4,
+            "x": 6,
             "y": 2,
-            "width": 2,
+            "width": 3,
             "height": 2
           }
         },
@@ -2989,6 +3212,19 @@
                   ],
                   "disaggregated": false
                 }
+              },
+              {
+                "name": "q_flt-cmp-b-kw_ds_compare_b_aspects",
+                "query": {
+                  "datasetName": "ds_compare_b_aspects",
+                  "fields": [
+                    {
+                      "name": "product_search",
+                      "expression": "`product_search`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
               }
             ],
             "spec": {
@@ -3000,89 +3236,31 @@
                 "fields": [
                   {
                     "fieldName": "product_search",
-                    "displayName": "Product B Input (Name / Brand)",
+                    "displayName": "Product B Search (Name / ASIN)",
                     "queryName": "q_flt-cmp-b-kw_ds_compare_b"
                   },
                   {
                     "fieldName": "product_search",
-                    "displayName": "Product B Input (Name / Brand)",
+                    "displayName": "Product B Search (Name / ASIN)",
                     "queryName": "q_flt-cmp-b-kw_ds_compare_b_4yr"
-                  }
-                ]
-              },
-              "frame": {
-                "showTitle": true,
-                "title": "Product B Input (Name / Brand)"
-              }
-            }
-          },
-          "position": {
-            "x": 6,
-            "y": 2,
-            "width": 4,
-            "height": 2
-          }
-        },
-        {
-          "widget": {
-            "name": "flt-cmp-b-asin",
-            "queries": [
-              {
-                "name": "q_flt-cmp-b-asin_ds_compare_b",
-                "query": {
-                  "datasetName": "ds_compare_b",
-                  "fields": [
-                    {
-                      "name": "parent_asin",
-                      "expression": "`parent_asin`"
-                    }
-                  ],
-                  "disaggregated": false
-                }
-              },
-              {
-                "name": "q_flt-cmp-b-asin_ds_compare_b_4yr",
-                "query": {
-                  "datasetName": "ds_compare_b_4yr",
-                  "fields": [
-                    {
-                      "name": "parent_asin",
-                      "expression": "`parent_asin`"
-                    }
-                  ],
-                  "disaggregated": false
-                }
-              }
-            ],
-            "spec": {
-              "version": 2,
-              "widgetType": "filter-text-entry",
-              "matchMode": "contains",
-              "isCaseSensitive": false,
-              "encodings": {
-                "fields": [
-                  {
-                    "fieldName": "parent_asin",
-                    "displayName": "Product B ASIN",
-                    "queryName": "q_flt-cmp-b-asin_ds_compare_b"
                   },
                   {
-                    "fieldName": "parent_asin",
-                    "displayName": "Product B ASIN",
-                    "queryName": "q_flt-cmp-b-asin_ds_compare_b_4yr"
+                    "fieldName": "product_search",
+                    "displayName": "Product B Search (Name / ASIN)",
+                    "queryName": "q_flt-cmp-b-kw_ds_compare_b_aspects"
                   }
                 ]
               },
               "frame": {
                 "showTitle": true,
-                "title": "Product B ASIN"
+                "title": "Product B Search (Name / ASIN)"
               }
             }
           },
           "position": {
-            "x": 10,
+            "x": 9,
             "y": 2,
-            "width": 2,
+            "width": 3,
             "height": 2
           }
         },
@@ -3502,6 +3680,134 @@
         },
         {
           "widget": {
+            "name": "cmp-a-aspects",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_compare_a_aspects",
+                  "fields": [
+                    {
+                      "name": "aspect",
+                      "expression": "`aspect`"
+                    },
+                    {
+                      "name": "measure(Aspect Positive Share)",
+                      "expression": "MEASURE(`Aspect Positive Share`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "measure(Aspect Positive Share)",
+                  "displayName": "Positive %",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "aspect",
+                  "displayName": "Aspect",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "value"
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Product A \u2014 Aspect Strengths (%)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 12,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "cmp-b-aspects",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_compare_b_aspects",
+                  "fields": [
+                    {
+                      "name": "aspect",
+                      "expression": "`aspect`"
+                    },
+                    {
+                      "name": "measure(Aspect Positive Share)",
+                      "expression": "MEASURE(`Aspect Positive Share`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "measure(Aspect Positive Share)",
+                  "displayName": "Positive %",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "aspect",
+                  "displayName": "Aspect",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "value"
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Product B \u2014 Aspect Strengths (%)"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 12,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
             "name": "cmp-a-table",
             "queries": [
               {
@@ -3649,7 +3955,7 @@
           },
           "position": {
             "x": 0,
-            "y": 12,
+            "y": 17,
             "width": 6,
             "height": 6
           }
@@ -3803,7 +4109,7 @@
           },
           "position": {
             "x": 6,
-            "y": 12,
+            "y": 17,
             "width": 6,
             "height": 6
           }
@@ -3837,7 +4143,7 @@
             "name": "p3s-subtitle",
             "multilineTextboxSpec": {
               "lines": [
-                "Macro sentiment across 1.14M Amazon reviews (2023\u20132026), 6-month AI_FORECAST projection, and real-time Spark Structured Streaming alerts."
+                "Macro sentiment across 1.14M Amazon reviews (2023\u20132026), monthly trajectory, 6-month AI_FORECAST projection, and real-time Spark Structured Streaming alerts."
               ]
             }
           },
@@ -3993,7 +4299,7 @@
         },
         {
           "widget": {
-            "name": "kpi-p3-stream",
+            "name": "kpi-p3-stream-alert",
             "queries": [
               {
                 "name": "main_query",
@@ -4001,8 +4307,8 @@
                   "datasetName": "ds_live_stream",
                   "fields": [
                     {
-                      "name": "count(review_id)",
-                      "expression": "COUNT(`review_id`)"
+                      "name": "measure(Negative Alert Share)",
+                      "expression": "MEASURE(`Negative Alert Share`)"
                     }
                   ],
                   "disaggregated": false
@@ -4014,11 +4320,10 @@
               "widgetType": "counter",
               "encodings": {
                 "value": {
-                  "fieldName": "count(review_id)",
-                  "displayName": "Streamed Events",
+                  "fieldName": "measure(Negative Alert Share)",
+                  "displayName": "Neg Alert %",
                   "format": {
-                    "type": "number-plain",
-                    "abbreviation": "compact",
+                    "type": "number-percent",
                     "decimalPlaces": {
                       "type": "max",
                       "places": 1
@@ -4028,9 +4333,9 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Live Streamed Reviews",
+                "title": "Stream Negative Alert Rate",
                 "showDescription": true,
-                "description": "Scored in stream_scored"
+                "description": "From stream_scored"
               }
             }
           },
@@ -4288,7 +4593,80 @@
           "position": {
             "x": 0,
             "y": 11,
-            "width": 12,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "p3-monthly-sentiment-line",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_monthly_sentiment",
+                  "fields": [
+                    {
+                      "name": "month_date",
+                      "expression": "`month_date`"
+                    },
+                    {
+                      "name": "measure(Monthly Positive Share)",
+                      "expression": "MEASURE(`Monthly Positive Share`)"
+                    },
+                    {
+                      "name": "measure(Monthly Negative Share)",
+                      "expression": "MEASURE(`Monthly Negative Share`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "month_date",
+                  "displayName": "Month",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  },
+                  "fields": [
+                    {
+                      "fieldName": "measure(Monthly Positive Share)",
+                      "displayName": "Positive %"
+                    },
+                    {
+                      "fieldName": "measure(Monthly Negative Share)",
+                      "displayName": "Negative %"
+                    }
+                  ]
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Monthly Sentiment Trajectory (Positive % vs Negative %)"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 11,
+            "width": 6,
             "height": 6
           }
         },
@@ -4933,68 +5311,71 @@
         },
         {
           "widget": {
-            "name": "p4-top-words-table",
+            "name": "p4-top-words-bar",
             "queries": [
               {
                 "name": "main_query",
                 "query": {
-                  "datasetName": "ds_top_words",
+                  "datasetName": "ds_top_words_top15",
                   "fields": [
                     {
-                      "name": "category",
-                      "expression": "`category`"
+                      "name": "token_label",
+                      "expression": "`token_label`"
                     },
                     {
                       "name": "sentiment",
                       "expression": "`sentiment`"
                     },
                     {
-                      "name": "word",
-                      "expression": "`word`"
-                    },
-                    {
-                      "name": "mentions",
-                      "expression": "`mentions`"
-                    },
-                    {
-                      "name": "avg_lift",
-                      "expression": "`avg_lift`"
+                      "name": "sum(mentions)",
+                      "expression": "SUM(`mentions`)"
                     }
                   ],
-                  "disaggregated": true
+                  "disaggregated": false
                 }
               }
             ],
             "spec": {
-              "version": 2,
-              "widgetType": "table",
+              "version": 3,
+              "widgetType": "bar",
               "encodings": {
-                "columns": [
-                  {
-                    "fieldName": "sentiment",
-                    "displayName": "Sentiment"
-                  },
-                  {
-                    "fieldName": "word",
-                    "displayName": "Distinctive Token"
-                  },
-                  {
-                    "fieldName": "category",
-                    "displayName": "Category"
-                  },
-                  {
-                    "fieldName": "mentions",
-                    "displayName": "Mentions"
-                  },
-                  {
-                    "fieldName": "avg_lift",
-                    "displayName": "Avg Lift (x)"
+                "x": {
+                  "fieldName": "sum(mentions)",
+                  "displayName": "Total Mentions",
+                  "scale": {
+                    "type": "quantitative"
                   }
-                ]
+                },
+                "y": {
+                  "fieldName": "token_label",
+                  "displayName": "Distinctive Token",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "value"
+                    }
+                  }
+                },
+                "color": {
+                  "fieldName": "sentiment",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "Positive",
+                        "color": "#10B981"
+                      },
+                      {
+                        "value": "Negative",
+                        "color": "#F43F5E"
+                      }
+                    ]
+                  }
+                }
               },
               "frame": {
                 "showTitle": true,
-                "title": "Distinctive NLP Words (Negation-Preserving Lift > 1.3x)"
+                "title": "Top 15 Distinctive NLP Tokens (Negation-Preserving Lift > 1.3x)"
               }
             }
           },
@@ -5480,6 +5861,19 @@
                 }
               },
               {
+                "name": "q_gflt-category_ds_compare_a_aspects",
+                "query": {
+                  "datasetName": "ds_compare_a_aspects",
+                  "fields": [
+                    {
+                      "name": "category",
+                      "expression": "`category`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
                 "name": "q_gflt-category_ds_compare_b",
                 "query": {
                   "datasetName": "ds_compare_b",
@@ -5506,9 +5900,35 @@
                 }
               },
               {
+                "name": "q_gflt-category_ds_compare_b_aspects",
+                "query": {
+                  "datasetName": "ds_compare_b_aspects",
+                  "fields": [
+                    {
+                      "name": "category",
+                      "expression": "`category`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
                 "name": "q_gflt-category_ds_year_category",
                 "query": {
                   "datasetName": "ds_year_category",
+                  "fields": [
+                    {
+                      "name": "category",
+                      "expression": "`category`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_gflt-category_ds_monthly_sentiment",
+                "query": {
+                  "datasetName": "ds_monthly_sentiment",
                   "fields": [
                     {
                       "name": "category",
@@ -5624,6 +6044,11 @@
                   {
                     "fieldName": "category",
                     "displayName": "Category",
+                    "queryName": "q_gflt-category_ds_compare_a_aspects"
+                  },
+                  {
+                    "fieldName": "category",
+                    "displayName": "Category",
                     "queryName": "q_gflt-category_ds_compare_b"
                   },
                   {
@@ -5634,7 +6059,17 @@
                   {
                     "fieldName": "category",
                     "displayName": "Category",
+                    "queryName": "q_gflt-category_ds_compare_b_aspects"
+                  },
+                  {
+                    "fieldName": "category",
+                    "displayName": "Category",
                     "queryName": "q_gflt-category_ds_year_category"
+                  },
+                  {
+                    "fieldName": "category",
+                    "displayName": "Category",
+                    "queryName": "q_gflt-category_ds_monthly_sentiment"
                   },
                   {
                     "fieldName": "category",
@@ -5666,6 +6101,336 @@
           },
           "position": {
             "x": 0,
+            "y": 0,
+            "width": 4,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "gflt-confidence",
+            "queries": [
+              {
+                "name": "q_gflt-confidence_ds_advisor_live",
+                "query": {
+                  "datasetName": "ds_advisor_live",
+                  "fields": [
+                    {
+                      "name": "confidence",
+                      "expression": "`confidence`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_gflt-confidence_ds_product_4yr",
+                "query": {
+                  "datasetName": "ds_product_4yr",
+                  "fields": [
+                    {
+                      "name": "confidence",
+                      "expression": "`confidence`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_gflt-confidence_ds_product_7factors",
+                "query": {
+                  "datasetName": "ds_product_7factors",
+                  "fields": [
+                    {
+                      "name": "confidence",
+                      "expression": "`confidence`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_gflt-confidence_ds_product_stars",
+                "query": {
+                  "datasetName": "ds_product_stars",
+                  "fields": [
+                    {
+                      "name": "confidence",
+                      "expression": "`confidence`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_gflt-confidence_ds_product_aspects",
+                "query": {
+                  "datasetName": "ds_product_aspects",
+                  "fields": [
+                    {
+                      "name": "confidence",
+                      "expression": "`confidence`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_gflt-confidence_ds_product_complaints",
+                "query": {
+                  "datasetName": "ds_product_complaints",
+                  "fields": [
+                    {
+                      "name": "confidence",
+                      "expression": "`confidence`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_gflt-confidence_ds_product_reviews",
+                "query": {
+                  "datasetName": "ds_product_reviews",
+                  "fields": [
+                    {
+                      "name": "confidence",
+                      "expression": "`confidence`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "confidence",
+                    "displayName": "Confidence",
+                    "queryName": "q_gflt-confidence_ds_advisor_live"
+                  },
+                  {
+                    "fieldName": "confidence",
+                    "displayName": "Confidence",
+                    "queryName": "q_gflt-confidence_ds_product_4yr"
+                  },
+                  {
+                    "fieldName": "confidence",
+                    "displayName": "Confidence",
+                    "queryName": "q_gflt-confidence_ds_product_7factors"
+                  },
+                  {
+                    "fieldName": "confidence",
+                    "displayName": "Confidence",
+                    "queryName": "q_gflt-confidence_ds_product_stars"
+                  },
+                  {
+                    "fieldName": "confidence",
+                    "displayName": "Confidence",
+                    "queryName": "q_gflt-confidence_ds_product_aspects"
+                  },
+                  {
+                    "fieldName": "confidence",
+                    "displayName": "Confidence",
+                    "queryName": "q_gflt-confidence_ds_product_complaints"
+                  },
+                  {
+                    "fieldName": "confidence",
+                    "displayName": "Confidence",
+                    "queryName": "q_gflt-confidence_ds_product_reviews"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Confidence"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 0,
+            "width": 4,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "gflt-min-reviews",
+            "queries": [
+              {
+                "name": "q_gflt-min-reviews_ds_advisor_live",
+                "query": {
+                  "datasetName": "ds_advisor_live",
+                  "fields": [
+                    {
+                      "name": "min(live_reviews)",
+                      "expression": "MIN(`live_reviews`)"
+                    },
+                    {
+                      "name": "max(live_reviews)",
+                      "expression": "MAX(`live_reviews`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_gflt-min-reviews_ds_product_4yr",
+                "query": {
+                  "datasetName": "ds_product_4yr",
+                  "fields": [
+                    {
+                      "name": "min(live_reviews)",
+                      "expression": "MIN(`live_reviews`)"
+                    },
+                    {
+                      "name": "max(live_reviews)",
+                      "expression": "MAX(`live_reviews`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_gflt-min-reviews_ds_product_7factors",
+                "query": {
+                  "datasetName": "ds_product_7factors",
+                  "fields": [
+                    {
+                      "name": "min(live_reviews)",
+                      "expression": "MIN(`live_reviews`)"
+                    },
+                    {
+                      "name": "max(live_reviews)",
+                      "expression": "MAX(`live_reviews`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_gflt-min-reviews_ds_product_stars",
+                "query": {
+                  "datasetName": "ds_product_stars",
+                  "fields": [
+                    {
+                      "name": "min(live_reviews)",
+                      "expression": "MIN(`live_reviews`)"
+                    },
+                    {
+                      "name": "max(live_reviews)",
+                      "expression": "MAX(`live_reviews`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_gflt-min-reviews_ds_product_aspects",
+                "query": {
+                  "datasetName": "ds_product_aspects",
+                  "fields": [
+                    {
+                      "name": "min(live_reviews)",
+                      "expression": "MIN(`live_reviews`)"
+                    },
+                    {
+                      "name": "max(live_reviews)",
+                      "expression": "MAX(`live_reviews`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_gflt-min-reviews_ds_product_complaints",
+                "query": {
+                  "datasetName": "ds_product_complaints",
+                  "fields": [
+                    {
+                      "name": "min(live_reviews)",
+                      "expression": "MIN(`live_reviews`)"
+                    },
+                    {
+                      "name": "max(live_reviews)",
+                      "expression": "MAX(`live_reviews`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "q_gflt-min-reviews_ds_product_reviews",
+                "query": {
+                  "datasetName": "ds_product_reviews",
+                  "fields": [
+                    {
+                      "name": "min(live_reviews)",
+                      "expression": "MIN(`live_reviews`)"
+                    },
+                    {
+                      "name": "max(live_reviews)",
+                      "expression": "MAX(`live_reviews`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "range-slider",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "live_reviews",
+                    "displayName": "4-Yr Review Count",
+                    "queryName": "q_gflt-min-reviews_ds_advisor_live"
+                  },
+                  {
+                    "fieldName": "live_reviews",
+                    "displayName": "4-Yr Review Count",
+                    "queryName": "q_gflt-min-reviews_ds_product_4yr"
+                  },
+                  {
+                    "fieldName": "live_reviews",
+                    "displayName": "4-Yr Review Count",
+                    "queryName": "q_gflt-min-reviews_ds_product_7factors"
+                  },
+                  {
+                    "fieldName": "live_reviews",
+                    "displayName": "4-Yr Review Count",
+                    "queryName": "q_gflt-min-reviews_ds_product_stars"
+                  },
+                  {
+                    "fieldName": "live_reviews",
+                    "displayName": "4-Yr Review Count",
+                    "queryName": "q_gflt-min-reviews_ds_product_aspects"
+                  },
+                  {
+                    "fieldName": "live_reviews",
+                    "displayName": "4-Yr Review Count",
+                    "queryName": "q_gflt-min-reviews_ds_product_complaints"
+                  },
+                  {
+                    "fieldName": "live_reviews",
+                    "displayName": "4-Yr Review Count",
+                    "queryName": "q_gflt-min-reviews_ds_product_reviews"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "4-Yr Review Count"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
             "y": 0,
             "width": 4,
             "height": 2
